@@ -493,7 +493,10 @@ function stripGreedyStream(samples, width, height, bpp, stripH = 72) {
       const len = deflateSync(buf, dict.length === 0 ? { level: 6 } : { level: 6, dictionary: dict }).length;
       if (len < bestLen) { bestLen = len; bestBuf = buf; }
     }
-    // Candidates 6..8: per-row adaptive choice inside the strip.
+    // Candidates 6..8: per-row adaptive choice inside the strip. The
+    // per-row brute candidate costs a deflateSync per row per filter, but
+    // it is worth it: run 2 vs run 3 isolated its value at +1,771 B on
+    // i004 and +388 B on i006 (~1.5 mean points) for ~4 s CPU total.
     for (const choice of ['minsum', 'pairs', 'brute']) {
       const buf = new Uint8Array(rows * (stride + 1));
       for (let y = y0; y < y1; y++) filterOneRow(samples, width, height, bpp, y, choice, buf, (y - y0) * (stride + 1), seen, stampRef);
@@ -842,8 +845,10 @@ class MatchFinder {
         const j = i - dist;
         if (j < 0 || j <= i - 32768) continue;
         // Skip the full extend when this candidate cannot enter either
-        // structured tracker slot.
+        // structured tracker slot. The 3-byte test is inlined here (rather
+        // than inside extendLen) so non-matching distances cost no call.
         if (s0 > 0 && !this.canBeat(d, i, j, s0) && (s1 === 0 || !this.canBeat(d, i, j, s1))) continue;
+        if (d[j] !== d[i] || d[j + 1] !== d[i + 1] || d[j + 2] !== d[i + 2]) continue;
         const len = extendLen(d, i, j, maxLen);
         if (len >= 3) {
           if (len > s0) { if (dist !== sd0) { s1 = s0; sd1 = sd0; } s0 = len; sd0 = dist; }
@@ -1186,20 +1191,16 @@ function fileBytes(stream, form) {
 }
 
 // Per-instance work plan, from the image's own theme and the winning
-// stream's zlib-9 size (a deterministic function of the input — never the
-// clock). d-value rule: a byte is worth ~14x more on a small-d instance
-// than on i006, so the expensive V5 finder goes to small streams, and the
-// big rich stream gets the fast V1 finder with more iterations (iterations
-// matter more than the finder there).
-// MEASUREMENT BASELINE (retuned after the first full run's CPU numbers):
-// one parse per instance, fixed 256 KiB blocks — the greedy split's
-// first-pass parse costs a full extra pass and is dropped until the
-// per-instance CPU budget is known.
-function planFor(theme, z9bytes) {
-  if (theme === 'flat') return { kind: 'v5', iters: 1, blocks: 'fixed', minBlock: 262144 };
-  if (theme === 'grey') return { kind: 'v5', iters: 1, blocks: 'fixed', minBlock: 262144 };
-  if (theme === 'rich') return z9bytes > 100000 ? { kind: 'v1', iters: 1, blocks: 'fixed', minBlock: 262144 } : { kind: 'v5', iters: 1, blocks: 'fixed', minBlock: 262144 };
-  return { kind: 'v5', iters: 1, blocks: 'fixed', minBlock: 262144 }; // alpha
+// stream's size (a deterministic function of the input — never the clock).
+// d-value rule: a byte is worth ~14x more on a small-d instance than on
+// i006, so the expensive V5 finder goes to small streams, and big streams
+// get the fast V1 finder (the structured distances cost ~2x the parse on
+// 2.77–3.69 MB streams for ~1 KB of gain there, while on 0.92 MB streams
+// the same gain is worth ~50 points). Stream size, not theme, decides:
+// a palette/grey stream is 0.92 MB, RGB 2.77 MB, RGBA 3.69 MB.
+function planFor(theme, z9bytes, streamLen) {
+  const kind = streamLen <= 1000000 ? 'v5' : 'v1';
+  return { kind, iters: 1, blocks: 'fixed', minBlock: 262144 };
 }
 
 // Process one instance: decode, select form+filter, compress, write.
@@ -1221,7 +1222,7 @@ function processInstance(id, inputDir, outputDir) {
       }
     }
   }
-  const plan = planFor(theme, best.bytes);
+  const plan = planFor(theme, best.bytes, best.stream.length);
   const stride = width * best.form.bpp;
   const enc = encodeStream(best.stream, {
     iters: plan.iters, kind: plan.kind, maxChain: 128, blocks: plan.blocks, minBlock: plan.minBlock, stride,
