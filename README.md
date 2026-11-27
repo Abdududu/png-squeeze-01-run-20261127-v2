@@ -15,20 +15,20 @@ Squeeze screenshots into the smallest PNG — v2 entry for make.fun's `png-squee
 - **DEFLATE**: optimal-parse DP (shortest path) over the filtered stream with a V5 match finder — structured row-above distances (one/two/three rows up, same column) plus hash chains, separate trackers for structured and chain matches, chain = 128 — iterated against rebuilt dynamic Huffman tables, with greedy block splitting (4 KiB cells, 64 KiB minimum block) and a zlib-9 fallback. A self-check round-trips every stream; anything that fails to inflate byte-identically falls back to native zlib-9.
 - **Budget**: the work plan is a deterministic function of the image's own theme and size (d-value-aware) — the expensive V5 finder goes to small streams where one byte is worth ~14× more, the big rich stream gets the fast V1 finder with more iterations. No clock is ever read.
 
-## Score (practice set)
+## Score (practice set, kit checker `check.mjs`, direct)
 
-| instance | theme | bytes |
-| --- | --- | --- |
-| i001 | flat | — |
-| i002 | rich | — |
-| i003 | alpha | — |
-| i004 | grey | — |
-| i005 | flat | — |
-| i006 | rich | — |
-| i007 | alpha | — |
-| i008 | grey | — |
+Mean **730.681 points → leaderboard score 730,681** (v1: 712,964). All 8 pixel-exact. Total CPU **48.3 s** (budget 60 s).
 
-(Filled in after the verified run; see the build report.)
+| instance | theme | bytes | points |
+| --- | --- | --- | --- |
+| i001 | flat | 11,713 | 756.90 |
+| i002 | rich | 47,968 | 752.56 |
+| i003 | alpha | 101,078 | 708.77 |
+| i004 | grey | 104,043 | 705.74 |
+| i005 | flat | 15,755 | 770.71 |
+| i006 | rich | 174,478 | 705.58 |
+| i007 | alpha | 60,935 | 701.40 |
+| i008 | grey | 23,706 | 743.78 |
 
 ## Run
 

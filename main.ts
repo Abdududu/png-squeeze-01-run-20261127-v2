@@ -465,10 +465,10 @@ function fixedStream(samples, width, height, bpp, type) {
 }
 
 // Strip-greedy filter (FILTER-PLAN §5): one filter choice per strip of H
-// rows. Each strip tries 8 candidates — fixed 0..4 for the whole strip and
-// per-row minsum / pairs / brute — scored by the marginal zlib-6 length
+// rows. Each strip tries 7 candidates — fixed 0..4 for the whole strip and
+// per-row minsum / pairs — scored by the marginal zlib-6 length
 // of the strip given the already-chosen stream (last 32 KiB) as the
-// dictionary. The winner's bytes are kept; cost is ~80 small compressions.
+// dictionary. The winner's bytes are kept; cost is ~70 small compressions.
 function stripGreedyStream(samples, width, height, bpp, stripH = 72) {
   const stride = width * bpp;
   const raw = new Uint8Array(height * (stride + 1));
@@ -493,11 +493,13 @@ function stripGreedyStream(samples, width, height, bpp, stripH = 72) {
       const len = deflateSync(buf, dict.length === 0 ? { level: 6 } : { level: 6, dictionary: dict }).length;
       if (len < bestLen) { bestLen = len; bestBuf = buf; }
     }
-    // Candidates 6..8: per-row adaptive choice inside the strip. The
-    // per-row brute candidate costs a deflateSync per row per filter, but
-    // it is worth it: run 2 vs run 3 isolated its value at +1,771 B on
-    // i004 and +388 B on i006 (~1.5 mean points) for ~4 s CPU total.
-    for (const choice of ['minsum', 'pairs', 'brute']) {
+    // Candidates 6..7: per-row adaptive choice inside the strip. Only
+    // the cheap proxies (min-sum, distinct-pairs). The per-row brute
+    // candidate was measured at +1.87 mean points for +7.0 s CPU (run 4:
+    // 55.3 s total) — NOT worth it: the 60 s budget is a hard wall and a
+    // timeout forfeits the entry, so the shipped plan keeps the ~12 s
+    // margin (run 3: 48.3 s, 730.681).
+    for (const choice of ['minsum', 'pairs']) {
       const buf = new Uint8Array(rows * (stride + 1));
       for (let y = y0; y < y1; y++) filterOneRow(samples, width, height, bpp, y, choice, buf, (y - y0) * (stride + 1), seen, stampRef);
       const len = deflateSync(buf, dict.length === 0 ? { level: 6 } : { level: 6, dictionary: dict }).length;
